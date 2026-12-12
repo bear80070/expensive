@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "蝦米攏災",
-  "version": "0.11.53",
+  "version": "0.12.0",
   "web_accessible_resources": [{
     "resources": ["preview.html"],
     "extension_ids": ["feaokkalckaminpiekbfcmfijbppicfn"]
@@ -18,7 +18,8 @@
   "permissions": [
     "scripting",
     "storage",
-    "alarms"
+    "alarms",
+    "notifications"
   ],
   "host_permissions": [
     "https://seller.shopee.tw/*"

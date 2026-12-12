@@ -1,12 +1,62 @@
 importScripts('notification-settings.js');
 
 const shippingUrl = 'https://seller.shopee.tw/portal/sale/order?type=shipping';
-const pickupSchedules = new Map(['13:00', '15:00', '17:00', '19:00'].map(time => ['pickup-schedule-' + time, time]));
+const pickupScheduleTimes = ['10:00', '13:00', '15:00', '17:00', '19:00', '21:00'];
+const pickupSchedules = new Map(pickupScheduleTimes.map(time => ['pickup-schedule-' + time, time]));
 const scanConcurrency = 3;
 const dayMs = 86400000;
 const trackingPrefix = 'pickupTracking:';
-const manuallyRemindedOrderNumbers = new Set(['261128GN5VNH5N']);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const defaultStuckDays = 5;
+
+// Desktop notifications, so problems are seen the same day instead of only inside the popup.
+async function notifySeller(id, title, message) {
+  const {desktopNotices} = await chrome.storage.local.get('desktopNotices').catch(() => ({}));
+  if (desktopNotices === false) return;
+  await chrome.notifications.create('shopee-pickup-' + id + '-' + Date.now(), {
+    type: 'basic', iconUrl: 'icon128.png', title, message: message.slice(0, 250), priority: 1
+  }).catch(() => {});
+}
+
+chrome.notifications.onClicked.addListener(id => {
+  if (!id.startsWith('shopee-pickup-')) return;
+  void chrome.notifications.clear(id).catch(() => {});
+  void chrome.tabs.create({url: chrome.runtime.getURL('preview.html')}).catch(() => {});
+});
+
+// Remember when each order was first seen in the shipping list. Orders that stay there
+// for days without an arrival being detected are listed, in case the scan is missing them.
+async function updateStuckOrders(results) {
+  const {pickupFirstSeen = {}, stuckDays, pickupStuckNotified = []} =
+    await chrome.storage.local.get(['pickupFirstSeen', 'stuckDays', 'pickupStuckNotified']);
+  const days = Number.isSafeInteger(stuckDays) && stuckDays > 0 ? stuckDays : defaultStuckDays;
+  const now = Date.now();
+  const seen = {};
+  for (const row of results.orders) {
+    if (!validOrderUrl(row.url)) continue;
+    const url = row.url.split(/[?#]/)[0];
+    seen[url] = Number.isFinite(pickupFirstSeen[url]) ? pickupFirstSeen[url] : now;
+  }
+  // A partial scan does not prove that missing orders have left the list.
+  const firstSeen = results.error || results.limit ? {...pickupFirstSeen, ...seen} : seen;
+  results.stuckDays = days;
+  results.stuck = results.orders.filter(row => validOrderUrl(row.url) && !row.ready &&
+    !row.confirmedPickedUp && row.status !== '已取件').map(row => {
+    const url = row.url.split(/[?#]/)[0];
+    return {url, orderNumber: row.orderNumber ?? null, status: row.status,
+      days: Math.floor((now - firstSeen[url]) / dayMs)};
+  }).filter(row => row.days >= days).sort((a, b) => b.days - a.days);
+  const notified = new Set(pickupStuckNotified);
+  const fresh = results.stuck.filter(row => !notified.has(row.url));
+  await chrome.storage.local.set({pickupFirstSeen: firstSeen,
+    pickupStuckNotified: results.stuck.map(row => row.url)});
+  if (fresh.length) {
+    await notifySeller('stuck', '有 ' + fresh.length + ' 筆訂單可能漏抓',
+      '運送中超過 ' + days + ' 天還沒偵測到到店：' +
+      fresh.slice(0, 5).map(row => row.orderNumber ?? row.url.split('/').at(-1)).join('、') +
+      (fresh.length > 5 ? ' 等' : '') + '。請到蝦皮後台看物流紀錄。');
+  }
+}
 async function waitWhilePaused() {
   while ((await chrome.storage.local.get('scanPaused')).scanPaused) {
     await sleep(1000);
@@ -53,9 +103,10 @@ function shippingPage(expected) {
     return {ids, singlePackage, delivered, orderNumbers, total: counts.at(-1) ?? null, current, filtered};
   }
   const next = pager?.querySelector('.eds-pager__button-next');
-  if (current !== expected - 1 || !next || next.disabled ||
+  if (current !== expected - 1) return false;
+  if (!next || next.disabled ||
       next.getAttribute('aria-disabled') === 'true' || next.classList.contains('eds-button--disabled')) {
-    return false;
+    return 'end';
   }
   next.click();
   return true;
@@ -76,12 +127,27 @@ function readPackages() {
     const tracking = tidy(header?.innerText).match(/#\s*([A-Z0-9-]{8,})/i)?.[1]?.toUpperCase();
     const latest = packageSection?.querySelector('.lg-log.first');
     const event = latest?.querySelector('.status')?.innerText.trim();
-    const status = /^包裹已配達買家取件門市(?:\s|-|－|：|:|$)/.test(event ?? '') ? '待取件' :
-      /^買家取件成功/.test(event ?? '') ? '已取件' : '其他';
-    const visibleDates = datesIn(latest?.innerText);
+    // Read the whole log, newest first. Shopee can add more events after the arrival
+    // (for example a store notice), so the arrival is not always the newest line.
+    const logs = [...(packageSection?.querySelectorAll('.lg-log') ?? [])];
+    const ordered = latest ? [latest, ...logs.filter(node => node !== latest)] : logs;
+    const events = ordered.map(node => ({node,
+      text: tidy(node.querySelector('.status')?.innerText || node.querySelector('.status')?.textContent).trim()}));
+    const arrivalPattern = /^包裹已配達買家取件門市(?:\s|-|－|：|:|$)/;
+    const pickedPattern = /^買家取件成功/;
+    const closingPattern = /已(?:完成)?退回|退回(?:賣家|中|物流|倉|理貨)|逾期未取(?!將)|買家拒收|拒收|遺失/;
+    const arrivalIndex = events.findIndex(item => arrivalPattern.test(item.text));
+    const pickedIndex = events.findIndex(item => pickedPattern.test(item.text));
+    const newerThanArrival = arrivalIndex >= 0 ? events.slice(0, arrivalIndex) : events.slice(0, 1);
+    const closed = newerThanArrival.some(item => closingPattern.test(item.text));
+    const status = pickedIndex >= 0 && (arrivalIndex < 0 || pickedIndex < arrivalIndex) ? '已取件' :
+      arrivalIndex >= 0 && !closed ? '待取件' : '其他';
+    const arrivalNode = status === '待取件' ? events[arrivalIndex].node : latest;
+    const arrivalEvent = status === '待取件' ? events[arrivalIndex].text : event;
+    const visibleDates = datesIn(arrivalNode?.innerText);
     const dates = new Set(visibleDates.length ? visibleDates : [
-      ...datesIn(latest?.textContent),
-      ...Array.from(latest?.querySelectorAll('time[datetime]') ?? [])
+      ...datesIn(arrivalNode?.textContent),
+      ...Array.from(arrivalNode?.querySelectorAll('time[datetime]') ?? [])
         .flatMap(node => datesIn(node.getAttribute('datetime')))
     ]);
     const date = status === '待取件' && dates.size === 1 ? [...dates][0] : null;
@@ -89,7 +155,7 @@ function readPackages() {
       .match(/(?:最[後后]取件日(?:期)?|取件截止(?:日(?:期)?)?|取件期限)\s*(?:為|至)?\s*:?\s*(20[^\r\n]{4,22})/)?.[1];
     const deadline = datesIn(deadlineText)[0] ?? null;
     const store = status === '待取件'
-      ? event.match(/^包裹已配達買家取件門市\s*[-－:：]\s*([^\r\n]+)$/)?.[1]?.trim() : null;
+      ? arrivalEvent.match(/^包裹已配達買家取件門市\s*[-－:：]\s*([^\r\n]+)$/)?.[1]?.trim() : null;
     const serviceRules = [
       {name: '蝦皮店到店', days: 5, label: /蝦皮(?:店到店|店到門市|智取店)/},
       {name: '7-ELEVEN', days: 7, label: /(?:^|[^A-Z0-9])(?:7[-‐‑–—]?ELEVEN|7[-‐‑–—]?11|統一超商)(?![A-Z0-9])/},
@@ -113,9 +179,8 @@ function readPackages() {
     const service = homeDelivery ? null : services.length === 1 ? services[0] :
       services.length === 0 ? (smartLocker ? serviceRules[0] : trackingService) : null;
     const pickupDays = service?.days ?? null;
-    const terminal = status === '已取件' ||
-      /已(?:完成)?退回|退回賣家|逾期未取|買家拒收/.test(event ?? '');
-    return {tracking, status, eventVerified: Boolean(event), date, deadline, pickupDays,
+    const terminal = status === '已取件' || closed;
+    return {tracking, status, eventVerified: Boolean(event), hasLog: logs.length > 0, date, deadline, pickupDays,
       carrier: service?.name ?? null, store, terminal};
   });
 }
@@ -193,9 +258,12 @@ function firstPickupMessage(number, packages) {
 function reminderMessage(number, due) {
   const store = sharedStore(due);
   const subject = '您好，您的訂單【' + number + '】';
+  const today = due.some(item => item.offset === 0);
   const soon = due.some(item => item.offset === 1);
-  const title = soon ? '《取件期限將至 ⏰》' : '《包裹取件提醒 📦》';
-  const detail = soon
+  const title = today ? '《今天是取件最後一天 ⏰》' : soon ? '《取件期限將至 ⏰》' : '《包裹取件提醒 📦》';
+  const detail = today
+    ? '仍有包裹在' + store + '待取，今天是取件期限最後一天。若您還沒領取，請記得今天取貨，以免包裹被退回唷！'
+    : soon
     ? '仍有包裹在' + store + '待取。取件期限快到了，若您還沒領取，記得在期限內取貨，以免包裹被退回唷！'
     : '仍有包裹在' + store + '等您領取。距取件期限約剩 2 天，方便時記得取貨唷！';
   return title + '\n' + subject + detail + '\n實際截止日請以蝦皮到貨通知為準，謝謝您 😊\n\n' +
@@ -428,24 +496,40 @@ async function batchOrderUrls(limit) {
   if (visible?.filtered || visible?.current !== 1 || !Number.isSafeInteger(total) || total < 1) {
     throw new Error('清單有搜尋條件、未在第 1 頁，或讀不到訂單總數');
   }
-  const target = limit ? Math.min(limit, total) : total;
+  const wanted = limit ? Math.min(limit, total) : total;
+  // Orders keep arriving and leaving during busy hours, which shifts the pages a little.
+  // Allow a small difference instead of falling back to slow page-by-page reading.
+  const tolerance = Math.max(3, Math.ceil(total * 0.03));
+  const lastPage = Math.ceil((total + tolerance) / 40) + 1;
   const urls = new Set();
   const entries = [];
-  for (let page = 1; urls.size < target; page++) {
-    const batch = await execute(tab.id, readOrderIndex, [page]);
-    if (!batch?.length || batch.length > 40) throw new Error('批次清單第 ' + page + ' 頁回傳無效');
-    for (const item of batch) {
-      const url = 'https://seller.shopee.tw/portal/sale/order/' + item.orderId;
-      if (urls.has(url)) throw new Error('批次清單第 ' + page + ' 頁出現重複訂單');
-      urls.add(url);
-      entries.push(item);
+  async function readIndexPass() {
+    for (let page = 1; page <= lastPage && (!limit || urls.size < wanted); page++) {
+      const batch = await execute(tab.id, readOrderIndex, [page]);
+      if (!batch?.length) {
+        // An empty or unreadable page right after a full one is the end of the list.
+        if (page > 1 && urls.size >= wanted - tolerance) return;
+        throw new Error('批次清單第 ' + page + ' 頁回傳無效');
+      }
+      if (batch.length > 40) throw new Error('批次清單第 ' + page + ' 頁回傳無效');
+      for (const item of batch) {
+        const url = 'https://seller.shopee.tw/portal/sale/order/' + item.orderId;
+        if (urls.has(url)) continue;
+        urls.add(url);
+        entries.push(item);
+      }
+      if (batch.length < 40) return;
     }
-    if (batch.length < 40 && urls.size < target) throw new Error('批次清單筆數少於頁面總數');
   }
-  // A filtered seller list cannot establish the total for the unfiltered index.
-  if (target === total && urls.size !== total) throw new Error('批次清單與頁面總數不一致');
-  if (visible.current === 1 && visible.ids.length && !visible.ids.every(url =>
-    urls.has(url.split(/[?#]/)[0]))) throw new Error('批次清單與畫面上的訂單不一致');
+  await readIndexPass();
+  // A second pass catches orders that moved across a page boundary during the first one.
+  if (!limit && urls.size !== total) await readIndexPass();
+  if (urls.size < wanted - tolerance) throw new Error('批次清單筆數少於頁面總數');
+  const missingVisible = visible.ids.filter(url => !urls.has(url.split(/[?#]/)[0])).length;
+  if (visible.current === 1 && visible.ids.length && missingVisible > tolerance) {
+    throw new Error('批次清單與畫面上的訂單不一致');
+  }
+  const target = limit ? Math.min(limit, urls.size) : urls.size;
   const singlePackage = visible.singlePackage.map(url => url.split(/[?#]/)[0]);
   const delivered = visible.delivered.map(url => url.split(/[?#]/)[0]);
   const orderNumbers = Object.fromEntries(Object.entries(visible.orderNumbers).map(([url, number]) =>
@@ -529,14 +613,32 @@ async function readTrackingData(orderId) {
   };
   inspect(body.data);
   if (histories.length !== 1) return null;
-  const timestamp = Math.max(...histories[0].map(event => Number(event.ctime)));
-  const latest = histories[0].filter(event => Number(event.ctime) === timestamp);
-  if (latest.length !== 1) return null;
-  const description = latest[0].description.trim();
-  if (/^包裹已配達買家取件門市(?:\s|-|－|：|:|$)/.test(description)) return '待取件';
-  if (/^買家取件成功/.test(description)) return '已取件';
-  if (/出貨交接中|抵達理貨中心|運送中|退回/.test(description)) return '其他';
+  const events = histories[0].map(event => ({time: Number(event.ctime), text: event.description.trim()}))
+    .sort((a, b) => b.time - a.time);
+  if (events.filter(event => event.time === events[0].time).length !== 1) return null;
+  // Same rule as the order page: look through the whole history, not only the newest line.
+  const arrivalIndex = events.findIndex(event => /^包裹已配達買家取件門市(?:\s|-|－|：|:|$)/.test(event.text));
+  const pickedIndex = events.findIndex(event => /^買家取件成功/.test(event.text));
+  const closingPattern = /已(?:完成)?退回|退回(?:賣家|中|物流|倉|理貨)|逾期未取(?!將)|買家拒收|拒收|遺失/;
+  if (pickedIndex >= 0 && (arrivalIndex < 0 || pickedIndex < arrivalIndex)) return '已取件';
+  if (arrivalIndex >= 0) {
+    return events.slice(0, arrivalIndex).some(event => closingPattern.test(event.text)) ? '其他' : '待取件';
+  }
+  if (/出貨交接中|抵達理貨中心|運送中|退回/.test(events[0].text)) return '其他';
   return null;
+}
+
+async function readStablePackages(tabId) {
+  let attempts = 0;
+  return waitFor(() => execute(tabId, readPackages).catch(() => null), value => {
+    attempts++;
+    if (!value?.length) return false;
+    if (value.every(item => item.eventVerified)) return true;
+    // A package that has not shipped yet has no logistics log at all. After the page has
+    // had time to load, do not let it block the packages that did reach the store.
+    return attempts >= 12 && value.some(item => item.eventVerified) &&
+      value.every(item => item.eventVerified || !item.hasLog);
+  });
 }
 
 async function scanOrder(tab, url, results, orderNumber) {
@@ -549,8 +651,7 @@ async function scanOrder(tab, url, results, orderNumber) {
       const loaded = new URL(current.url);
       return loaded.origin === expected.origin && loaded.pathname === expected.pathname;
     });
-    const packages = await waitFor(() => execute(tab.id, readPackages).catch(() => null),
-      value => value?.length && value.every(item => item.eventVerified));
+    const packages = await readStablePackages(tab.id);
     const ready = packages.filter(item => item.status === '待取件' && item.tracking).length;
     orderNumber ||= await execute(tab.id, readOrderNumber).catch(() => null);
     const needsReview = packages.some(item => item.status === '待取件' && !item.tracking);
@@ -620,20 +721,27 @@ async function scan(sample, limit, autoSend) {
       page.singlePackage.forEach(url => singles.add(url));
       page.delivered.forEach(url => delivered.add(url));
       Object.assign(orderNumbers, page.orderNumbers);
-      for (let number = 2; seen.size < total && (!limit || seen.size < limit); number++) {
+      // New orders can enter (or leave) the list while it is being paged, so the total and the
+      // page contents may shift a little. Keep paging until the last page instead of stopping at the first count.
+      for (let number = 2; total > 0 && (!limit || seen.size < limit); number++) {
         await waitWhilePaused();
         try {
           const previous = new Set(page.ids);
-          const ready = value => value?.current === number && value.total === total && value.ids.length &&
-            value.ids.every(url => !previous.has(url) && !seen.has(url));
+          const ready = value => value?.current === number && value.ids.length &&
+            value.ids.some(url => !previous.has(url));
           const advance = () => execute(list.id, shippingPage, [number]).catch(() => false);
+          let moved;
           try {
-            await waitFor(advance);
+            moved = await waitFor(advance);
+            if (moved === 'end') break;
             page = await waitFor(read, ready);
           } catch {
             // Retry only from the preceding page. If the pager already moved, wait for fresh rows.
             const visible = await read();
-            if (visible?.current === number - 1) await waitFor(advance);
+            if (visible?.current === number - 1) {
+              moved = await waitFor(advance);
+              if (moved === 'end') break;
+            }
             page = await waitFor(read, ready);
           }
           const before = seen.size;
@@ -657,11 +765,10 @@ async function scan(sample, limit, autoSend) {
         results.orders.push({url, orderNumber: number, ready: 0, status: '已取件', confirmedPickedUp: true});
         results.scanned++;
         results.completedSkipped = (results.completedSkipped ?? 0) + 1;
-      } else if (delivered.has(url)) {
-        results.orders.push({url, orderNumber: orderNumbers[url], ready: 0, status: '已取件', confirmedPickedUp: true});
-        results.scanned++;
-        results.deliveredSkipped = (results.deliveredSkipped ?? 0) + 1;
       } else {
+        // 「已送達」 on the list is not proof of pickup, so these orders are still checked once.
+        // A confirmed pickup is remembered, so later rounds skip it through the completed record above.
+        if (delivered.has(url)) results.deliveredChecked = (results.deliveredChecked ?? 0) + 1;
         remaining.push(url);
       }
     }
@@ -707,7 +814,9 @@ async function scan(sample, limit, autoSend) {
         results.direct++;
         results.scanned++;
         const record = {url, orderNumber: orderNumbers[url], ready: Number(status === '待取件'),
-          packages: 1, status: status === '其他' ? '未確認到店待取' : status};
+          packages: 1, status: status === '其他' ? '未確認到店待取' : status,
+          confirmedPickedUp: status === '已取件'};
+        if (record.confirmedPickedUp) await rememberCompletedPickup(url, orderNumbers[url]);
         results.orders.push(record);
         if (record.ready) results.candidates.push(record);
       }
@@ -728,7 +837,10 @@ async function scan(sample, limit, autoSend) {
     await closePickupTabs(...detailTabs);
     results.running = false;
     results.finished = new Date().toISOString();
-    if (autoSend && !sample && results.candidates.length && !results.error) results.autoSendQueued = true;
+    // Every candidate is re-checked on its order page before sending, so a partial scan
+    // can still send the orders it did confirm. The rest are picked up next round.
+    if (autoSend && !sample && results.candidates.length) results.autoSendQueued = true;
+    if (!sample && results.orders.length) await updateStuckOrders(results).catch(() => {});
     const updates = {results};
     if (!sample && (!results.error || results.scanned > 0)) {
       updates.pickupOverview = {
@@ -757,7 +869,7 @@ async function start(sample) {
   } finally {
     active = false;
   }
-  if (!sample && completed?.candidates.length && !completed.error) {
+  if (!sample && completed?.candidates.length) {
     try {
       await sendBatch(completed);
     } finally {
@@ -776,8 +888,21 @@ function orderChat(action, buyer, orderPath, message, firstNoticeNumber) {
   const reconciling = action === 'reconcile' || action === 'reconcileReminder';
   if (location.pathname !== orderPath) return reconciling ? 'wrongPage' : null;
   const chat = document;
-  const header = chat.querySelector('.UcYjICexD_');
   const history = chat?.querySelector('#messageSection');
+  // Shopee renames its generated class names when the site updates. Try the known name first,
+  // then look for the buyer name shown above the conversation (outside the list and the messages).
+  const findHeader = () => {
+    const known = chat.querySelector('.UcYjICexD_');
+    if (known) return known;
+    if (!history || !buyer) return null;
+    const top = history.getBoundingClientRect().top + 5;
+    const matches = [...chat.querySelectorAll('div, span, p, h1, h2, h3, h4, a')].filter(node =>
+      node.getClientRects().length && !node.closest('#sidebar') && !history.contains(node) &&
+      node.textContent.trim() === buyer && node.getBoundingClientRect().bottom <= top &&
+      ![...node.children].some(child => child.textContent.trim() === buyer));
+    return matches.length === 1 ? matches[0] : null;
+  };
+  const header = findHeader();
   const editor = chat?.querySelector('textarea[placeholder="輸入文字"]');
   if (!header || header.textContent.trim() !== buyer) return reconciling ? 'buyerUnavailable' : null;
   if (!history) return reconciling ? 'historyUnavailable' : null;
@@ -849,7 +974,18 @@ function orderChat(action, buyer, orderPath, message, firstNoticeNumber) {
   }
   if (editor.value !== message) return null;
   const icons = [...chat.querySelectorAll('svg path[d^="M4 14.497v3.724L18.409 12"]')];
-  const send = icons.length === 1 ? icons[0].closest('svg')?.parentElement : null;
+  let send = icons.length === 1 ? icons[0].closest('svg')?.parentElement : null;
+  if (!send) {
+    // Fallback: a single button next to the input box labelled as send.
+    const label = node => [node.getAttribute('aria-label'), node.getAttribute('title'), node.textContent]
+      .map(text => (text ?? '').trim()).find(Boolean) ?? '';
+    for (let box = editor.parentElement, depth = 0; box && depth < 6 && !send; box = box.parentElement, depth++) {
+      const buttons = [...box.querySelectorAll('button, [role="button"], [aria-label], [title]')].filter(node =>
+        node.getClientRects().length && !node.contains(editor) && /^(送出|發送|傳送|send)$/i.test(label(node)));
+      if (buttons.length === 1) send = buttons[0];
+      else if (buttons.length > 1) break;
+    }
+  }
   if (!send || !send.getClientRects().length || send.getAttribute('aria-disabled') === 'true') return null;
   send.click();
   return 'clicked';
@@ -868,20 +1004,45 @@ function searchChat(action, number, buyer) {
     return true;
   }
   if (input.value.toUpperCase() !== number) return null;
-  const rows = [...document.querySelectorAll('#sidebar .SW7LUhQFDH')].filter(row => {
+  const sidebar = document.querySelector('#sidebar');
+  let rows = [...document.querySelectorAll('#sidebar .SW7LUhQFDH')].filter(row => {
     const order = row.querySelector('.VDgFLd0Nkb [title]');
     return order?.getAttribute('title')?.toUpperCase() === number && row.getClientRects().length;
   });
-  if (!rows.length || rows.some(row =>
-    row.querySelector('.RWr1KSlda2')?.getAttribute('title') !== buyer)) return null;
+  if (rows.length) {
+    if (rows.some(row => row.querySelector('.RWr1KSlda2')?.getAttribute('title') !== buyer)) return null;
+    rows[0].click();
+    return true;
+  }
+  // Fallback when Shopee renames its class names: find the order number in the result list,
+  // then the smallest block around it that also shows this buyer's name.
+  if (!sidebar || !buyer) return null;
+  const showsBuyer = node => node.getAttribute('title') === buyer || node.textContent.trim() === buyer;
+  const orders = [...sidebar.querySelectorAll('[title]')].filter(node =>
+    node.getClientRects().length && node.getAttribute('title').trim().toUpperCase() === number);
+  rows = orders.map(node => {
+    for (let row = node.parentElement, depth = 0; row && row !== sidebar && depth < 8; row = row.parentElement, depth++) {
+      if ([...row.querySelectorAll('*')].some(showsBuyer)) {
+        const ordersInRow = [...row.querySelectorAll('[title]')].filter(item =>
+          item.getAttribute('title').trim().toUpperCase() === number);
+        return ordersInRow.length === 1 ? row : null;
+      }
+    }
+    return null;
+  });
+  if (!rows.length || rows.some(row => !row)) return null;
   rows[0].click();
   return true;
 }
 
 async function deliverPickup(tabId, buyer, path, message, keys, onSent = {}, templateSource, deadlineText) {
-  const firstNoticeNumber = keys[0]?.startsWith('pickupMessage:') ? keys[0].slice('pickupMessage:'.length) : null;
+  // Only the first arrival notice of an order uses the looser order-based matching.
+  // Later-package notices and reminders must match their own text exactly.
+  const firstNoticeNumber = /^pickupMessage:([A-Z0-9]+)$/i.exec(keys[0] ?? '')?.[1] ?? null;
   const interact = action => execute(tabId, orderChat, [action, buyer, path, message, firstNoticeNumber]);
-  const filled = await waitFor(() => interact('fill'));
+  const filled = await waitFor(() => interact('fill')).catch(error => {
+    throw new Error(chatErrorPrefix + '找不到輸入框或買家名稱。' + error.message);
+  });
   if (filled === 'duplicate') throw new Error('對話已出現相同通知，已阻止重複送出。');
   if (filled === 'draft') throw new Error('聊聊輸入框已有草稿，已停止發送。');
   await waitWhilePaused();
@@ -890,14 +1051,15 @@ async function deliverPickup(tabId, buyer, path, message, keys, onSent = {}, tem
     status, time: attemptedAt, ...(templateSource && {templateSource, message, ...(deadlineText && {deadlineText})})
   }]));
   const pending = record('pending');
-  if (firstNoticeNumber) Object.assign(pending[keys[0]], {message, tracking: onSent[trackingPrefix + firstNoticeNumber]});
+  const trackingUpdate = Object.entries(onSent).find(([key]) => key.startsWith(trackingPrefix))?.[1];
+  if (firstNoticeNumber || trackingUpdate) Object.assign(pending[keys[0]], {message, tracking: trackingUpdate});
   await chrome.storage.local.set(pending);
   let sendReason = '聊聊未回傳點擊結果，需核對原對話。';
   try {
     const clicked = await interact('send');
     if (clicked !== 'clicked') {
       await chrome.storage.local.remove(keys);
-      throw new Error('無法核對送出按鈕或買家，未執行發送。');
+      throw new Error(chatErrorPrefix + '無法核對送出按鈕或買家，未執行發送。');
     }
     sendReason = '已點送出，但未在聊聊找到可確認的訊息。';
     await waitFor(() => interact('verify').catch(() => false));
@@ -926,8 +1088,7 @@ async function verifyPickupOrder(tabId, order) {
   await waitFor(() => chrome.tabs.get(tabId), loaded =>
     loaded.status === 'complete' && loaded.url && new URL(loaded.url).origin === url.origin &&
     new URL(loaded.url).pathname === url.pathname);
-  const packages = await waitFor(() => execute(tabId, readPackages).catch(() => null),
-    value => value?.length && value.every(item => item.eventVerified));
+  const packages = await readStablePackages(tabId);
   const verifiedOrder = await execute(tabId, readOrderNumber);
   if (verifiedOrder?.toUpperCase() !== order.orderNumber.toUpperCase()) throw new Error('詳情頁的訂單編號不一致。');
   return packages;
@@ -939,6 +1100,7 @@ function readOrderBuyer() {
 }
 
 const chatPath = '/new-webchat/conversations';
+const chatErrorPrefix = '聊聊：';
 async function openPickupChat(allowPaused = false) {
   if (!allowPaused) await waitWhilePaused();
   return chrome.tabs.create({
@@ -987,8 +1149,12 @@ async function openBatchChat() {
 
 async function openOrderConversation(chat, detail, number, allowPaused = false) {
   const buyer = await waitFor(() => execute(detail.id, readOrderBuyer, [], allowPaused).catch(() => null));
-  await waitFor(() => execute(chat.id, searchChat, ['search', number, buyer], allowPaused).catch(() => null));
-  await waitFor(() => execute(chat.id, searchChat, ['select', number, buyer], allowPaused));
+  try {
+    await waitFor(() => execute(chat.id, searchChat, ['search', number, buyer], allowPaused).catch(() => null));
+    await waitFor(() => execute(chat.id, searchChat, ['select', number, buyer], allowPaused));
+  } catch (error) {
+    throw new Error(chatErrorPrefix + '找不到這筆訂單的買家對話。' + error.message);
+  }
   return buyer;
 }
 
@@ -998,7 +1164,10 @@ function trackOrder(order, packages, sentAt) {
     orderNumber: order.orderNumber.toUpperCase(),
     sentAt,
     packages: packages.filter(item => item.tracking && item.status === '待取件')
-      .map(({tracking, date, deadline, pickupDays, carrier}) => ({tracking, date, deadline, pickupDays, carrier}))
+      .map(({tracking, date, deadline, pickupDays, carrier}) =>
+        ({tracking, date, deadline, pickupDays, carrier, notifiedAt: sentAt})),
+    // Every package that has had an arrival notice, including ones already picked up.
+    notified: packages.filter(item => item.tracking && item.status === '待取件').map(item => item.tracking)
   };
 }
 
@@ -1015,11 +1184,14 @@ async function reconcilePickupBatch({automatic = false} = {}) {
   for (const [key, record] of Object.entries(saved)) {
     if (record?.status !== 'pending') continue;
     const arrival = /^pickupMessage:([A-Z0-9]{10,24})$/.exec(key);
-    const reminder = /^pickupReminder:([A-Z0-9]{10,24}):[A-Z0-9-]+:[12]$/.exec(key);
-    const number = (arrival ?? reminder)?.[1];
+    const later = /^pickupMessage:([A-Z0-9]{10,24}):[A-Z0-9-]+$/.exec(key);
+    const reminder = /^pickupReminder:([A-Z0-9]{10,24}):[A-Z0-9-]+:[012]$/.exec(key);
+    const number = (arrival ?? reminder ?? later)?.[1];
     if (!number) continue;
     const id = arrival ? key : JSON.stringify([number, record.time, record.message]);
-    if (!pendingByNotice.has(id)) pendingByNotice.set(id, {number, time: record.time, reminder: Boolean(reminder), keys: []});
+    // A later-package notice is checked like a reminder: by its exact text.
+    if (!pendingByNotice.has(id)) pendingByNotice.set(id, {number, time: record.time,
+      reminder: Boolean(reminder || later), later: Boolean(later), keys: []});
     pendingByNotice.get(id).keys.push(key);
   }
   const pending = [...pendingByNotice.values()].map(row => {
@@ -1091,7 +1263,7 @@ async function reconcilePickupBatch({automatic = false} = {}) {
             reason = '已找到通知，但寫入補登紀錄失敗';
             await chrome.storage.local.set(updates);
             Object.assign(saved, updates);
-            if (row.reminder && reminderRun?.failures?.some(issue => issue.number === row.number &&
+            if (row.reminder && !row.later && reminderRun?.failures?.some(issue => issue.number === row.number &&
                 issue.error.startsWith('發送結果待確認')) &&
                 !pending.some(other => other.reminder && other.number === row.number &&
                   other.keys.some(key => saved[key]?.status === 'pending'))) {
@@ -1137,6 +1309,35 @@ async function autoReconcilePickupBatch() {
   await reconcilePickupBatch({automatic: true});
 }
 
+async function sendLaterPackages(order, number, packages, getChat, detail) {
+  const trackKey = trackingPrefix + number;
+  const tracked = (await chrome.storage.local.get(trackKey))[trackKey];
+  const notified = new Set(tracked?.notified ?? tracked?.packages?.map(item => item.tracking) ?? []);
+  // Older records that do not say which packages were notified are left alone, to avoid repeat messages.
+  if (!tracked || !notified.size) throw new Error('已發送過');
+  const later = packages.filter(item => item.tracking && item.status === '待取件' && !notified.has(item.tracking));
+  if (!later.length) throw new Error('已發送過');
+  const keys = later.map(item => 'pickupMessage:' + number + ':' + item.tracking);
+  const existing = await chrome.storage.local.get(keys);
+  if (keys.some(key => existing[key])) throw new Error('已發送過或待確認（後到包裹）');
+  const { [notificationKey]: notices } = await chrome.storage.local.get(notificationKey);
+  if (notices?.enabled?.arrival === false) throw new Error('到店通知已關閉。');
+  const custom = customNotification(notices, 'arrival', number, later);
+  const note = '\n（本次通知的包裹：物流單號 ' + later.map(item => item.tracking).join('、') + '）';
+  const message = (custom === null ? firstPickupMessage(number, later) : custom.message) + note;
+  const sentAt = Date.now();
+  const update = {
+    ...tracked,
+    packages: [...(tracked.packages ?? []), ...trackOrder(order, later, sentAt).packages],
+    notified: [...notified, ...later.map(item => item.tracking)]
+  };
+  const chat = await getChat();
+  const buyer = await openOrderConversation(chat, detail, number);
+  await deliverPickup(chat.id, buyer, chatPath, message, keys, {[trackKey]: update},
+    '後到包裹到店通知 · ' + (custom?.source ?? '通用文案（物流不明或不一致）'), custom?.deadlineText);
+  return '已發送（後到包裹）';
+}
+
 async function sendBatch(scanResult) {
   if (batchActive || active) return;
   const settings = await chrome.storage.local.get(['scanPaused', 'autoSendAfterScan', notificationKey]);
@@ -1170,11 +1371,25 @@ async function sendBatch(scanResult) {
       try {
         await retryPickupPage(async () => {
         const prior = (await chrome.storage.local.get(key))[key];
-        if (prior) throw new Error(prior.status === 'sent' ? '已發送過' : '上次發送待確認');
+        if (prior && prior.status !== 'sent') throw new Error('上次發送待確認');
+        if (prior) {
+          // Skip the page visit when every package of the order has already had a notice.
+          const tracked = (await chrome.storage.local.get(trackingPrefix + number))[trackingPrefix + number];
+          const notified = tracked?.notified ?? tracked?.packages?.map(item => item.tracking) ?? [];
+          if (!notified.length || (Number.isSafeInteger(order.packages) && notified.length >= order.packages)) {
+            throw new Error('已發送過');
+          }
+        }
         await waitWhilePaused();
         detail ??= await chrome.tabs.create({active: false, pinned: true});
         await chrome.tabs.update(detail.id, {url: order.url});
         const packages = await verifyPickupOrder(detail.id, order);
+        if (prior) {
+          // The order already had an arrival notice. Send one more only for packages
+          // that reached the store later (split shipments).
+          status = await sendLaterPackages(order, number, packages, async () => chat ??= await openPickupChat(), detail);
+          return;
+        }
         const tracked = trackOrder(order, packages, Date.now());
         if (!tracked.packages.length) throw new Error('這筆訂單已無確認到店待取的包裹。');
         const { [notificationKey]: notices } = await chrome.storage.local.get(notificationKey);
@@ -1187,9 +1402,9 @@ async function sendBatch(scanResult) {
         const buyer = await openOrderConversation(chat, detail, number);
         await deliverPickup(chat.id, buyer, chatPath, message, [key], {[trackingPrefix + number]: tracked},
           '到店通知 · ' + (custom?.source ?? '通用文案（物流不明或不一致）'), custom?.deadlineText);
-        batch.sent++;
         status = '已發送';
         }, resetTabs);
+        batch.sent++;
       } catch (error) {
         batch.skipped++;
         status = error.message;
@@ -1222,10 +1437,14 @@ function checkTrackedPackages(order, livePackages, today) {
     const deadline = pickupDeadline(updated);
     if ((deadline !== null && today > deadline + 3) || today > taipeiDay(order.sentAt) + 30) return [];
     const offset = deadline === null ? null : deadline - today;
-    if (latest?.status === '待取件' && today > taipeiDay(order.sentAt) && (offset === 1 || offset === 2)) {
+    // Any day from 2 days before the deadline up to the deadline itself. A reminder missed
+    // because Chrome was closed is caught up on the next run (see runReminders).
+    const notifiedDay = taipeiDay(saved.notifiedAt ?? order.sentAt);
+    if (latest?.status === '待取件' && today > notifiedDay && offset !== null && offset >= 0 && offset <= 2) {
       const carrier = updated.carrier || (updated.pickupDays === 5 ? '蝦皮店到店' : null);
-      due.push({offset, store: latest.store, carrier, deadline: updated.deadline, date: updated.date, pickupDays: updated.pickupDays,
-        key: 'pickupReminder:' + order.orderNumber + ':' + saved.tracking + ':' + offset});
+      const base = 'pickupReminder:' + order.orderNumber + ':' + saved.tracking + ':';
+      due.push({offset, base, tracking: saved.tracking, store: latest.store, carrier, deadline: updated.deadline,
+        date: updated.date, pickupDays: updated.pickupDays, key: base + offset});
     }
     return [updated];
   });
@@ -1305,7 +1524,7 @@ async function runReminders({checkOnly = false, scanResult} = {}) {
           const deadline = pickupDeadline(item);
           const days = deadline === null ? null : deadline - today;
           if (days === null) reminderRun.unknownDeadline++;
-          if (days === null || days === 1 || days === 2) {
+          if (days === null || (days >= 0 && days <= 2)) {
             reminderRun.deadlineRows.push({
               number, url: order.url, tracking: item.tracking, days,
               date: deadline === null ? null : new Date(deadline * dayMs).toISOString().slice(0, 10),
@@ -1315,11 +1534,21 @@ async function runReminders({checkOnly = false, scanResult} = {}) {
             });
           }
         }
-        if (!checkOnly && !manuallyRemindedOrderNumbers.has(number.toUpperCase())) {
+        if (!checkOnly) {
           const { [notificationKey]: notices } = await chrome.storage.local.get(notificationKey);
-          const fresh = due.filter(item => !saved[item.key] && notices?.enabled?.['reminder' + item.offset] !== false);
+          const enabled = offset => notices?.enabled?.['reminder' + offset] !== false;
+          const fresh = due.flatMap(item => {
+            // Nothing more once this reminder, or a later one, has gone out.
+            if ([0, 1, 2].some(offset => offset <= item.offset && saved[item.base + offset])) return [];
+            // On the deadline day, fall back to the 1-day reminder if the deadline-day one is switched off.
+            const sendOffset = enabled(item.offset) ? item.offset :
+              item.offset === 0 && enabled(1) ? 1 : null;
+            if (sendOffset === null || saved[item.base + sendOffset]) return [];
+            return [{...item, offset: sendOffset, dueOffset: item.offset,
+              key: item.base + sendOffset}];
+          });
           if (fresh.length) {
-            const type = fresh.some(item => item.offset === 1) ? 'reminder1' : 'reminder2';
+            const type = 'reminder' + Math.min(...fresh.map(item => item.offset));
             const template = customNotification(notices, type, number, fresh);
             const message = template?.message ?? reminderMessage(number, fresh);
             const source = notificationTypes[type] + ' · ' + (template?.source ?? '通用文案（物流不明或不一致）');
@@ -1332,7 +1561,8 @@ async function runReminders({checkOnly = false, scanResult} = {}) {
                 await chrome.tabs.update(detail.id, {url: order.url});
                 const latest = await verifyPickupOrder(detail.id, order);
                 const currentDue = checkTrackedPackages(order, latest, taipeiDay()).due;
-                if (!keys.every(key => currentDue.some(item => item.key === key))) {
+                if (!fresh.every(item => currentDue.some(current =>
+                  current.base === item.base && current.offset === item.dueOffset))) {
                   throw new Error('重查後已不符合到期提醒條件。');
                 }
               }
@@ -1394,7 +1624,7 @@ async function recoverInterruptedStatus() {
   if (Object.keys(updates).length) await chrome.storage.local.set(updates);
 }
 
-const backupRecordKey = /^(?:pickup(?:Message|Tracking):[A-Z0-9]{10,}|pickupReminder:[A-Z0-9]{10,}:[A-Z0-9-]{1,80}:[12])$/i;
+const backupRecordKey = /^(?:pickupMessage:[A-Z0-9]{10,}(?::[A-Z0-9-]{1,80})?|pickupTracking:[A-Z0-9]{10,}|pickupReminder:[A-Z0-9]{10,}:[A-Z0-9-]{1,80}:[012])$/i;
 
 function validOrderUrl(url) {
   return typeof url === 'string' &&
@@ -1534,8 +1764,15 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 
 chrome.runtime.onInstalled.addListener(() => { void ensureSchedules(); });
 function productCardChat(action, buyer, product) {
-  if (location.pathname !== '/new-webchat/conversations' ||
-      document.querySelector('.UcYjICexD_')?.textContent.trim() !== buyer) return null;
+  if (location.pathname !== '/new-webchat/conversations') return null;
+  const knownHeader = document.querySelector('.UcYjICexD_');
+  const messages = document.querySelector('#messageSection');
+  const headerMatches = knownHeader ? [knownHeader] : messages ? [...document.querySelectorAll('div, span, p, h1, h2, h3, h4, a')]
+    .filter(node => node.getClientRects().length && !node.closest('#sidebar') && !messages.contains(node) &&
+      node.textContent.trim() === buyer &&
+      node.getBoundingClientRect().bottom <= messages.getBoundingClientRect().top + 5 &&
+      ![...node.children].some(child => child.textContent.trim() === buyer)) : [];
+  if (headerMatches.length !== 1 || headerMatches[0].textContent.trim() !== buyer) return null;
   const visible = node => node.getClientRects().length > 0;
   const normalize = text => text.trim().replace(/\s+/g, ' ');
   const label = (root, value) => [...root.querySelectorAll('button, [role="button"], span, div')]
@@ -1683,12 +1920,25 @@ async function runScheduledPickup(alarm, time) {
     run.reason = results?.error || (remindersRan ? reminderRun?.error : '未完成取件期限核對') || (sameBatch ? batch.error : null) ||
       (!results ? '未完成訂單掃描' : '') || (failures ? failures + ' 筆需查看' : '');
     run.state = run.reason ? 'attention' : 'done';
+    // Several chat failures and nothing sent usually means Shopee changed the chat page.
+    const chatErrors = [
+      ...(sameBatch ? batch.rows.map(row => row.status) : []),
+      ...(remindersRan ? (reminderRun?.failures ?? []).map(issue => issue.error) : [])
+    ].filter(text => text?.startsWith(chatErrorPrefix) || text?.startsWith('發送結果待確認')).length;
+    const sentCount = (sameBatch ? batch.sent : 0) + (remindersRan ? reminderRun?.sent ?? 0 : 0);
+    if (chatErrors >= 2 && sentCount === 0) {
+      await notifySeller('chat', '聊聊自動發送可能失效',
+        time + ' 排程有 ' + chatErrors + ' 筆在聊聊步驟失敗，沒有成功送出。蝦皮可能改版了，請先手動發送並回報。');
+    }
   } catch (error) {
     run.state = 'attention';
     run.reason = error.message;
   } finally {
     run.finished = Date.now();
     await chrome.storage.local.set({[key]: run});
+    if (run.state === 'attention') {
+      await notifySeller('schedule', '蝦米攏災 ' + time + ' 排程需要查看', run.reason || '請打開擴充功能查看原因。');
+    }
   }
 }
 chrome.alarms.onAlarm.addListener(alarm => {

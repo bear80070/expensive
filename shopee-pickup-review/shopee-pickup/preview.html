@@ -113,6 +113,7 @@ a { color: #65f0dc; }
 #pickup-title { font-size: 14px; margin: 0 0 2px; }
 #reminder-deadlines details[data-days="1"] { border-color: #ffc754; box-shadow: inset 0 0 0 1px #ffc754; }
 #reminder-deadlines details[data-days="2"] { border-color: #a4853c; }
+#reminder-deadlines details[data-days="0"] { border-color: #ff8a5c; box-shadow: inset 0 0 0 1px #ff8a5c; }
 .detail-stack > .panel { margin: 0; border-radius: 7px; }
 .detail-stack > .panel + .panel { margin-top: 3px; }
 .detail-stack > .panel > summary { list-style: none; display: flex; justify-content: space-between; }
@@ -145,10 +146,10 @@ html.dashboard-panel, .dashboard-panel body { background: transparent; }
     <progress id="progress-bar" aria-label="目前工作進度"></progress>
   </div>
 </div>
-<p class="schedule-line">每日排程 13:00・15:00・17:00・19:00（台灣時間）</p>
+<p class="schedule-line">每日排程 10:00・13:00・15:00・17:00・19:00・21:00（台灣時間）</p>
 <main>
   <button id="refresh" class="scan" disabled>立即更新</button>
-  <p id="refresh-status" class="status" role="status">依設定發送首封到貨通知及剩 2 天、剩 1 天提醒。</p>
+  <p id="refresh-status" class="status" role="status">依設定發送首封到貨通知，及剩 2 天、剩 1 天、截止當天提醒。</p>
   <details class="panel" open>
     <summary>今日排程（台灣時間）</summary>
     <ul id="today-schedules"></ul>
@@ -193,6 +194,11 @@ html.dashboard-panel, .dashboard-panel body { background: transparent; }
     <p id="empty-orders" class="status">目前沒有掃描明細。</p>
     <ul id="candidates"></ul>
   </details>
+  <details class="panel" id="stuck-panel" hidden>
+    <summary id="stuck-title">可能漏抓</summary>
+    <p id="stuck-note" class="status"></p>
+    <ul id="stuck-rows"></ul>
+  </details>
   <details class="panel" id="advanced">
     <summary>進階操作</summary>
     <h2>掃描運送中訂單</h2>
@@ -206,6 +212,10 @@ html.dashboard-panel, .dashboard-panel body { background: transparent; }
     </div>
     <p id="status" class="status" role="status">請選擇掃描方式。</p>
     <label class="auto-send"><input id="auto-send" type="checkbox" checked>掃描完成後自動發送到貨通知</label>
+    <div class="limit-row" style="margin-top:8px">
+      <label>運送中超過幾天沒到店要提醒<input id="stuck-days" type="number" min="1" max="30" step="1" placeholder="5"></label>
+    </div>
+    <label class="auto-send"><input id="desktop-notices" type="checkbox" checked>有問題時跳電腦桌面通知</label>
     <p class="status">單筆檢查只讀貨態。</p>
     <button id="batch-send" class="send" disabled>批次發送待取通知</button>
     <label class="auto-send"><input id="auto-reconcile" type="checkbox" checked disabled>自動複查待確認通知</label>

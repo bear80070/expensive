@@ -57,6 +57,38 @@ const inputLimit = byId('limit');
 const autoSend = byId('auto-send');
 autoSend.onchange = () => chrome.storage.local.set({autoSendAfterScan: autoSend.checked});
 const autoReconcile = byId('auto-reconcile');
+const stuckDaysInput = byId('stuck-days');
+const desktopNotices = byId('desktop-notices');
+desktopNotices.onchange = () => chrome.storage.local.set({desktopNotices: desktopNotices.checked});
+stuckDaysInput.onchange = () => {
+  const value = stuckDaysInput.valueAsNumber;
+  if (!stuckDaysInput.value) return void chrome.storage.local.remove('stuckDays');
+  if (Number.isSafeInteger(value) && value >= 1 && value <= 30) void chrome.storage.local.set({stuckDays: value});
+};
+void chrome.storage.local.get(['stuckDays', 'desktopNotices']).then(({stuckDays, desktopNotices: enabled}) => {
+  stuckDaysInput.value = stuckDays ?? '';
+  desktopNotices.checked = enabled !== false;
+}).catch(() => {});
+
+function showStuck(results) {
+  const rows = results?.stuck ?? [];
+  byId('stuck-panel').hidden = !rows.length;
+  byId('stuck-title').textContent = '可能漏抓 ' + rows.length + ' 筆（運送中超過 ' + (results?.stuckDays ?? 5) + ' 天）';
+  byId('stuck-note').textContent = '還沒偵測到到店。請到蝦皮後台看物流紀錄；宅配或還在路上的單也會出現在這裡。';
+  byId('stuck-rows').replaceChildren(...rows.map(row => {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = row.url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = row.orderNumber || '查看訂單';
+    const badge = document.createElement('span');
+    badge.className = 'order-status error';
+    badge.textContent = row.days + ' 天 · ' + (row.status || '未確認到店待取');
+    item.append(link, badge);
+    return item;
+  }));
+}
 autoReconcile.onchange = () => chrome.storage.local.set({autoReconcilePickup: autoReconcile.checked});
 let currentResults;
 let isPaused = false;
@@ -153,7 +185,7 @@ async function showSendTotals() {
 function showTodaySchedule(saved, day, rows) {
   const taipeiNow = new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 16);
   const target = byId('today-schedules');
-  target.replaceChildren(...['13:00', '15:00', '17:00', '19:00'].map(time => {
+  target.replaceChildren(...['10:00', '13:00', '15:00', '17:00', '19:00', '21:00'].map(time => {
     const slot = saved?.['pickupScheduleResult:' + time];
     const run = slot?.day === day ? slot : null;
     const notices = run ? rows.filter(row => row.time >= run.started && row.time <= (run.finished ?? Date.now())) : [];
@@ -483,7 +515,7 @@ function show(results) {
   byId('refresh').textContent = currentRefresh?.running || refreshRequested ? '更新中…' : '立即更新';
   byId('refresh-status').textContent = currentRefresh?.running ? '正在更新，符合條件的通知會依設定發送。' :
     currentRefresh?.error || (autoSend.checked
-      ? '依設定發送首封到貨通知及剩 2 天、剩 1 天提醒。'
+      ? '依設定發送首封到貨通知，及剩 2 天、剩 1 天、截止當天提醒。'
       : '首封自動發送已關閉。到期提醒依各自的通知設定發送。');
   byId('pause').textContent = isPaused ? '全部繼續' : '全部暫停';
   byId('pause').setAttribute('aria-pressed', String(isPaused));
@@ -495,6 +527,7 @@ function show(results) {
     results.failures + ' 筆需重新核對。' +
     (results.completedSkipped ? '已取件紀錄直接跳過 ' + results.completedSkipped + ' 筆。' : '') +
     (results.deliveredSkipped ? '已送達直接跳過 ' + results.deliveredSkipped + ' 筆。' : '') +
+    (results.deliveredChecked ? '清單顯示已送達、再確認 ' + results.deliveredChecked + ' 筆。' : '') +
     (results.batchListed ? '背景取得 ' + results.batchListed + ' 筆訂單編號、' +
       (results.cardsRead ?? 0) + ' 張可比對的訂單卡片。' : '') +
     (results.limit ? '上限 ' + results.limit + ' 筆。' : '') +
@@ -502,7 +535,9 @@ function show(results) {
     (results.detailFallback != null ? '改查訂單詳情 ' + results.detailFallback + ' 筆。' : '') +
     (results.trackingFallbackReason ? results.trackingFallbackReason + '。' : '') +
     (results.error || '') +
-    (results.error && autoSend.checked ? '這次沒有啟動自動發送。' : '');
+    (results.error && autoSend.checked ? (results.candidates?.length
+      ? '已確認到店的 ' + results.candidates.length + ' 筆仍照常發送，其餘下一輪補掃。' : '這次沒有可發送的訂單。') : '');
+  showStuck(results);
   const orders = results.orders ?? results.candidates;
   byId('empty-orders').hidden = orders.length > 0;
   byId('candidates').replaceChildren(...newestOrdersFirst(orders, 'orderNumber').map(order => {
@@ -580,7 +615,7 @@ function showReminders() {
 function showDeadlineCards(rows) {
   const deadlines = byId('reminder-deadlines');
   const expanded = new Set([...deadlines.querySelectorAll('details[open]')].map(item => item.dataset.days));
-  const cards = [[2, '剩 2 天'], [1, '剩 1 天'], [null, '期限待核對']].map(([days, title]) => {
+  const cards = [[2, '剩 2 天'], [1, '剩 1 天'], [0, '今天截止'], [null, '期限待核對']].map(([days, title]) => {
     const entries = (rows ?? []).filter(row => row.days === days);
     const details = document.createElement('details');
     details.dataset.days = String(days);

@@ -1,7 +1,8 @@
 const notificationTypes = {
   arrival: '到店通知',
   reminder2: '到期前 2 天提醒',
-  reminder1: '到期前 1 天提醒'
+  reminder1: '到期前 1 天提醒',
+  reminder0: '截止當天提醒'
 };
 const notificationCarriers = ['蝦皮店到店', '7-ELEVEN', '全家'];
 const notificationKey = 'pickupNotificationSettings';
@@ -19,8 +20,10 @@ function defaultNotificationTemplate(type, carrier) {
       (days === 5 ? '\n' : '') + '已抵達' + (days === 5 ? '' : carrier) + '【取件門市】，可以取貨囉！\n請於包裹到店後 ' +
       days + ' 天內取件，實際截止日以蝦皮到貨通知顯示為準。謝謝您的訂購 😊' + footer;
   }
-  const title = type === 'reminder1' ? '取件期限將至 ⏰' : '包裹取件提醒 📦';
-  const detail = type === 'reminder1'
+  const title = type === 'reminder0' ? '今天是取件最後一天 ⏰' : type === 'reminder1' ? '取件期限將至 ⏰' : '包裹取件提醒 📦';
+  const detail = type === 'reminder0'
+    ? '仍有包裹在【取件門市】待取，今天是取件期限最後一天。若您還沒領取，請記得今天取貨，以免包裹被退回唷！'
+    : type === 'reminder1'
     ? '仍有包裹在【取件門市】待取。取件期限快到了，若您還沒領取，記得在期限內取貨，以免包裹被退回唷！'
     : '仍有包裹在【取件門市】等您領取。距取件期限約剩 2 天，方便時記得取貨唷！';
   return '《' + title + '》\n您好，您的訂單【訂單編號】' + detail +
