@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>蝦皮賣家小幫手後台</title>
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<header>
+  <h1>蝦皮賣家小幫手</h1>
+  <span id="conn" class="pill">偵測中…</span>
+</header>
+
+<main>
+  <!-- 1. 撈取 -->
+  <section class="card">
+    <h2>① 撈取訂單</h2>
+    <p class="hint">先在另一個分頁打開蝦皮賣家中心「我的銷售」，切到「全部」或「已完成」，再按開始。小幫手會自動翻頁，並記下每一頁的訂單。</p>
+    <div class="row">
+      <label>最多翻 <input id="maxPages" type="number" value="50" min="1" max="1000"> 頁</label>
+      <button id="start" class="primary">開始撈取</button>
+      <button id="stop">停止</button>
+      <label class="file">或匯入蝦皮匯出的 Excel <input id="xlsx" type="file" accept=".xlsx,.xls,.csv" multiple></label>
+    </div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div id="crawlMsg" class="hint"></div>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <!-- 2. 分類 -->
+  <section class="card">
+    <h2>② 客人分類</h2>
+    <div class="row">
+      <label>VIP：累積消費 ≥ <input id="vipAmt" type="number" value="3000"> 元 或 ≥ <input id="vipCnt" type="number" value="3"> 單</label>
+      <label>沉睡客：超過 <input id="sleepDays" type="number" value="90"> 天沒下單</label>
+    </div>
+    <div id="segs" class="segs"></div>
+    <div class="row">
+      <input id="search" placeholder="搜尋買家帳號 / 商品">
+      <label><input id="hideSent" type="checkbox" checked> 隱藏 <input id="sentDays" type="number" value="14" style="width:50px"> 天內發過訊息的人</label>
+      <button id="exportCsv">匯出 CSV</button>
+    </div>
+    <div class="tableWrap">
+      <table>
+        <thead><tr>
+          <th><input type="checkbox" id="checkAll"></th>
+          <th>買家</th><th>分類</th><th>訂單數</th><th>累積金額</th><th>最後下單</th><th>最近狀態</th><th>買過</th><th>上次發送</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div id="pageInfo" class="hint"></div>
+  </section>
+
+  <!-- 3. 發送 -->
+  <section class="card">
+    <h2>③ 規劃發送名單</h2>
+    <p class="hint">可用變數：{買家}、{訂單數}、{最後商品}、{最後訂單}。為了避免帳號被蝦皮判定洗訊息，小幫手<b>不會自動送出</b>：它會幫你複製訊息並開啟聊聊，最後由你自己按送出。</p>
+    <div class="row">
+      <input id="campaign" placeholder="活動名稱（例：12月回購券）" value="">
+    </div>
+    <textarea id="tpl" rows="4">{買家} 您好～感謝您第 {訂單數} 次支持小店❤️ 您購買的「{最後商品}」已送達，使用上有任何問題都可以跟我們說！方便的話也請幫我們留個評價，謝謝您🙏</textarea>
+    <div class="row">
+      <button id="addQueue" class="primary">把勾選的客人加入發送名單</button>
+      <button id="clearQueue">清空名單</button>
+      <span id="qInfo" class="hint"></span>
+    </div>
+    <div id="queue"></div>
+  </section>
+
+  <!-- 4. 設定 -->
+  <section class="card">
+    <h2>設定與除錯</h2>
+    <div class="row">
+      <label><input id="notify" type="checkbox" checked> 偵測到新的「已送達」訂單時，跳出桌面通知</label>
+    </div>
+    <div class="row">
+      <label>聊聊網址 <input id="chatUrl" style="width:420px" value="https://seller.shopee.tw/webchat/conversations"></label>
+    </div>
+    <div class="row">
+      <button id="dumpSamples">下載擷取樣本（給開發者調欄位用）</button>
+      <button id="clearAll" class="danger">清除全部資料</button>
+    </div>
+  </section>
+</main>
+
+<script src="lib/xlsx.full.min.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

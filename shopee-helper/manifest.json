@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "蝦皮賣家小幫手：回購客名單 + 到貨通知",
+  "version": "0.1.0",
+  "description": "在蝦皮賣家中心擷取訂單，分類回購客、找出已送達訂單，規劃發送名單。資料只存在你的瀏覽器。",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "notifications",
+    "tabs",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "https://seller.shopee.tw/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "蝦皮賣家小幫手",
+    "default_icon": "icon.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://seller.shopee.tw/*"
+      ],
+      "js": [
+        "inject.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://seller.shopee.tw/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "icons": {
+    "128": "icon.png"
+  }
+}
