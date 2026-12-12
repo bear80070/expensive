@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "蝦米攏災",
+  "version": "0.11.53",
+  "web_accessible_resources": [{
+    "resources": ["preview.html"],
+    "extension_ids": ["feaokkalckaminpiekbfcmfijbppicfn"]
+  }],
+  "options_ui": {"page": "options.html", "open_in_tab": true},
+  "content_scripts": [
+    {
+      "matches": ["https://seller.shopee.tw/portal/*"],
+      "js": ["batch-probe.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "permissions": [
+    "scripting",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://seller.shopee.tw/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_popup": "preview.html",
+    "default_title": "蝦米攏災",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  }
+}

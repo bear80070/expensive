@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>蝦米攏災｜舊客回購</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <header><img src="icon48.png" width="36" height="36" alt="">蝦米攏災</header>
+  <main>
+    <h1>舊客回購</h1>
+    <div class="layout group-layout">
+      <section class="preview">
+        <h2>建立群組</h2>
+        <form id="filters">
+          <p><label>群組名稱 <input id="group-name" maxlength="60" required placeholder="例如：買過玻璃貼"></label></p>
+          <p><label>比對方式 <select id="match-type">
+            <option value="keyword">商品關鍵字</option>
+            <option value="link">蝦皮商品連結</option>
+          </select></label></p>
+          <p><label><span id="query-label">商品關鍵字</span> <input id="keyword" maxlength="512" required placeholder="例如：玻璃貼"></label></p>
+          <p>距最近一次購買該類商品
+            <input id="min" aria-label="最少天數" type="number" min="0" max="3650" value="0" required> 至
+            <input id="max" aria-label="最多天數" type="number" min="0" max="3650" value="3650" required> 天
+          </p>
+          <button class="save" id="save-group" type="submit" disabled>儲存群組</button>
+          <p id="group-status" role="status"></p>
+        </form>
+      </section>
+      <section class="preview">
+        <h2>我的群組</h2>
+        <div id="groups"></div>
+        <p id="group-total" role="status"></p>
+        <button class="save" id="load" type="button">讀取已完成訂單</button>
+        <p id="result" role="status">先在賣家中心開啟「我的銷售 → 已完成」。本次最多讀取 200 筆訂單。</p>
+      </section>
+      <section class="preview" aria-labelledby="heading">
+        <h2 id="heading">本次對象與訊息</h2>
+        <ul id="buyers"></ul>
+        <h2>回購訊息預覽</h2>
+        <p>可插入【商品】。此頁僅預覽訊息。</p>
+        <textarea id="copy" aria-label="回購文案" rows="4" maxlength="1000">您好，您之前在我們賣場買過「【商品】」。如果最近有更換需求，歡迎用聊聊詢問，我們可以幫您確認適用型號 😊</textarea>
+        <p id="preview-buyer"></p>
+        <div class="bubble" id="message"></div>
+        <h2>商品卡</h2>
+        <p><label>商品連結（選填） <input id="product-link" type="url" placeholder="https://shopee.tw/…"></label></p>
+        <p><label>商品名稱 <input id="product-name" maxlength="160" placeholder="例如：iPhone 17 霧面保護貼"></label></p>
+        <div class="bubble"><small>商品卡示意</small><div id="card-title">商品名稱</div>
+          <a id="card-link" target="_blank" rel="noopener" hidden>核對賣場商品</a>
+        </div>
+        <p>請貼上賣場完整商品名稱，程式會用它搜尋聊聊右側商品列表。</p>
+        <button id="open-chat" type="button" disabled>開啟選取買家的聊聊</button>
+        <button id="send-card" type="button" class="save" disabled>送出商品卡給選取買家</button>
+        <p id="card-status" role="status"></p>
+      </section>
+    </div>
+  </main>
+  <script src="repurchase.js"></script>
+</body>
+</html>

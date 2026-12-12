@@ -1,0 +1,46 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #fffdfa; color: #29221e; font: 16px/1.55 system-ui, "Microsoft JhengHei", sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 16px max(24px, calc((100vw - 1160px) / 2)); border-bottom: 1px solid #e9e0d8; font-size: 22px; font-weight: 750; }
+main { max-width: 1208px; margin: auto; padding: 24px; }
+h1 { margin: 0 0 20px; font-size: 32px; }
+h2 { margin: 24px 0 12px; font-size: 21px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.types { display: grid; gap: 8px; }
+.type { display: flex; align-items: center; border: 1px solid #e4d9cf; border-radius: 10px; background: white; }
+.type:has([aria-pressed="true"]) { border-color: #c64b12; background: #fff5eb; }
+button, textarea { font: inherit; }
+button { cursor: pointer; border: 1px solid #dfd2c6; border-radius: 8px; padding: 7px 12px; background: white; color: inherit; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid #a64015; outline-offset: 2px; }
+button:disabled { opacity: .55; cursor: default; }
+.type button { flex: 1; border: 0; padding: 11px 14px; background: transparent; text-align: left; font-weight: 650; }
+.type input { appearance: none; position: relative; width: 42px; height: 24px; margin: 0 14px; border-radius: 14px; background: #716d69; cursor: pointer; flex: none; }
+.type input:checked { background: #207653; }
+.type input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: white; }
+.type input:checked::after { left: 21px; }
+.carriers { display: flex; gap: 6px; }
+.carriers button { flex: 1; }
+.carriers [aria-pressed="true"], .save { background: #b74410; color: white; border-color: #b74410; font-weight: 700; }
+.field-label { margin-top: 14px; font-size: 14px; font-weight: 650; }
+.fields, .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.fields button { font-size: 14px; background: #f6efe8; }
+textarea { display: block; width: 100%; min-height: 190px; padding: 12px; border: 1px solid #d5c5b8; border-radius: 10px; color: inherit; resize: vertical; }
+.actions { margin-top: 16px; }
+#status { min-height: 24px; margin: 0; color: #3d6455; }
+.preview { min-height: 375px; border-radius: 15px; background: #f2eae1; padding: 22px; }
+.preview h2 { margin: 0; }
+.preview p { margin: 4px 0 18px; color: #62554a; font-size: 14px; }
+.bubble { border-radius: 4px 16px 16px; background: white; padding: 16px 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.group-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr); gap: 16px; }
+.group-layout .preview { min-height: 0; }
+.group-layout h2:not(:first-child) { margin-top: 18px; }
+.group-layout input:not([type="checkbox"]), .group-layout select {
+  font: inherit; padding: 6px 8px; max-width: 100%; border: 1px solid #d5c5b8; border-radius: 7px;
+}
+.group-layout input[type="number"] { width: 5.4em; }
+.group-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid #dfd2c6; padding: 8px 0; }
+.group-row input { accent-color: #b74410; margin-right: 6px; }
+.group-row label { overflow-wrap: anywhere; }
+#buyers { max-height: 240px; overflow: auto; list-style: none; padding: 0; }
+#buyers button { width: 100%; text-align: left; margin-bottom: 6px; overflow-wrap: anywhere; }
+@media (max-width: 940px) { .group-layout { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .preview { min-height: auto; } }

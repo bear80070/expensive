@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>蝦米攏災</title>
+<style>
+:root { color-scheme: light; font: 14px/1.5 system-ui, "Microsoft JhengHei", sans-serif; color: #241911; }
+* { box-sizing: border-box; }
+body { width: 420px; margin: 0; padding: 15px; background: #fff6ed; }
+header, .brand, .actions, .limit-row, .lookup { display: flex; align-items: center; gap: 8px; }
+header { justify-content: space-between; margin-bottom: 11px; }
+.brand img { border-radius: 9px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 24px; letter-spacing: .025em; }
+h2 { font-size: 15px; margin-bottom: 8px; }
+section { margin: 8px 0; padding: 12px; background: #fff; border: 1px solid #ebddd1; border-radius: 12px; }
+button { font: inherit; font-weight: 650; padding: 7px 10px; min-height: 33px; border: 1px solid #dfd1c5; border-radius: 8px; background: white; color: #38271d; cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { filter: brightness(.95); }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid #ab4308; outline-offset: 2px; }
+button:disabled { cursor: default; background: #f4f0eb; color: #776b61; border-color: #ede5db; }
+.scan:not(:disabled) { color: white; background: #b74306; border-color: #b74306; }
+.send:not(:disabled) { color: white; background: #196444; border-color: #196444; }
+.pause:not(:disabled) { color: #8a390b; background: #fff4e1; border-color: #ddaa70; }
+.pause[aria-pressed="true"]:not(:disabled) { background: #8a390b; color: white; }
+input:not([hidden]) { min-width: 0; font: inherit; color: inherit; min-height: 33px; padding: 5px 8px; border: 1px solid #dfd1c5; border-radius: 8px; }
+.limit-row label { flex: 1; display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 650; }
+.limit-row input, .lookup input { width: 0; flex: 1; }
+.lookup { margin-top: 8px; }
+.status { font-size: 12px; color: #66584c; overflow-wrap: anywhere; }
+.status:not(:empty) { margin-top: 7px; }
+#pause-status:not(:empty) { margin-bottom: 8px; color: #843908; }
+#job-state { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; background: #f1ede7; color: #55483d; font-weight: 700; }
+#job-state::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+#job-state[data-state="running"] { background: #eaf3ff; color: #154c8e; }
+#job-state[data-state="done"] { background: #e7f5eb; color: #23603c; }
+#job-state[data-state="attention"] { background: #fff0db; color: #863f0c; }
+#batch-send { width: 100%; }
+ul { padding: 0; margin: 0; list-style: none; max-height: 132px; overflow-y: auto; }
+li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid #f0e8e0; font-size: 12px; }
+a { color: #9b3b09; font-weight: 650; text-underline-offset: 2px; }
+.order-status { color: #60544b; background: #f5f1ed; border-radius: 10px; padding: 2px 7px; font-size: 11px; text-align: right; }
+.order-status.ready { color: #18553b; background: #e4f4ea; }
+.order-status.error { color: #83350e; background: #fff0dd; }
+.actions > button { flex: 1; }
+.pickup-overview { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #e4f4ea; border-color: #badbc8; }
+.pickup-overview h2 { margin-bottom: 0; }
+#pickup-count { display: block; color: #18553b; font-size: 27px; }
+.pickup-meta { border-left: 1px solid #badbc8; padding-left: 12px; min-width: 48%; font-size: 12px; color: #315343; }
+.auto-send { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-weight: 600; }
+.auto-send input { width: 16px; min-height: 0; height: 16px; margin: 0; accent-color: #196444; }
+.version-footer { margin-top: 10px; text-align: right; color: #66584c; font-size: 11px; }
+.reminder-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.metric { background: #f7f4ef; border-radius: 8px; padding: 7px 9px; }
+.metric-label { display: block; color: #66584c; font-size: 11px; }
+.metric strong { display: block; font-size: 13px; margin-top: 2px; }
+#reminder-count { color: #196444; font-size: 17px; }
+.panel { margin: 8px 0; padding: 10px 12px; background: #fff; border: 1px solid #ebddd1; border-radius: 10px; }
+summary { cursor: pointer; font-weight: 650; }
+.dashboard-meta { margin-bottom: 8px; }
+#refresh { width: 100%; margin-top: 8px; }
+#reminder-deadlines details { margin-top: 6px; }
+:root { color-scheme: dark; color: #f5f7fa; }
+body { background: #181c21; }
+section, .panel { background: #242a31; border-color: #414a55; }
+h1 { font-size: 22px; }
+button { background: #303842; color: #f5f7fa; border-color: #56616d; }
+button:disabled { background: #2b333b; color: #aeb8c3; border-color: #49545f; }
+input:not([hidden]) { background: #1b2128; border-color: #53606b; }
+.scan:not(:disabled), .send:not(:disabled) { background: #30efd0; border-color: #30efd0; color: #102824; }
+.pause:not(:disabled) { background: #303842; color: #eff4f7; border-color: #56616d; }
+.pause[aria-pressed="true"]:not(:disabled) { background: #49350e; color: #ffe092; border-color: #dbae49; }
+:is(button, input, a, summary):focus-visible { outline: 2px solid #30efd0; outline-offset: 2px; }
+.status, .version-footer, .metric-label { color: #bfccd6; }
+#pause-status:not(:empty) { color: #ffe092; }
+#job-state { font-size: 16px; background: #303842; color: #e1e8ee; margin-bottom: 4px; }
+#job-state[data-state="done"] { background: #103c38; color: #43eed2; }
+#job-state[data-state="running"] { background: #193c51; color: #a4dfff; }
+#job-state[data-state="attention"] { background: #46330f; color: #ffe092; }
+.dashboard-meta { padding: 0 4px; }
+.pickup-overview { background: #272e36; border-color: #596570; }
+#pickup-count, #reminder-count { color: #f5f7fa; }
+.pickup-meta { border-color: #596570; color: #bfccd6; }
+.metric { background: #303842; }
+li { border-color: #414a55; }
+a { color: #65f0dc; }
+.order-status { background: #343f4b; color: #e1e8ee; }
+.order-status.ready { background: #103c38; color: #65f0dc; }
+.order-status.error { background: #46330f; color: #ffe092; }
+#reminder-deadlines { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 8px; }
+#reminder-deadlines details { margin: 0; min-width: 0; padding: 8px; border: 1px solid #596570; border-radius: 8px; }
+#reminder-deadlines details[data-days="1"] { grid-column: 1; grid-row: 1; background: #483510; color: #ffe092; border-color: #ffc754; }
+#reminder-deadlines details[data-days="2"] { grid-column: 2; grid-row: 1; background: #3c3019; color: #ffe3a4; border-color: #a4853c; }
+#reminder-deadlines details[data-days="null"], #reminder-deadlines details[open] { grid-column: 1 / -1; }
+#reminder-deadlines details[open] { grid-row: auto; }
+#reminder-deadlines li { flex-wrap: wrap; }
+#send-totals { padding: 7px 9px; margin: 0 0 8px; background: #303842; border-radius: 7px; color: #65f0dc; }
+#refresh { font-size: 16px; min-height: 42px; }
+.version-footer { display: flex; justify-content: space-between; }
+.status-card { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(0,1fr); align-items: center; margin: 8px 0; border: 1px solid #30645e; border-radius: 10px; background: #153330; color: #43eed2; }
+.status-card #job-state { min-height: 54px; margin: 0; background: transparent; }
+.status-card #next-schedule { border-left: 1px solid #507a73; padding: 0 10px; font-size: 14px; font-weight: 700; }
+#job-progress { grid-column: 1 / -1; padding: 0 12px 11px; }
+.progress-row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+#progress-count { font-size: 17px; color: #f5f7fa; font-variant-numeric: tabular-nums; }
+#progress-bar { display: block; width: 100%; height: 8px; margin-top: 6px; accent-color: #30efd0; }
+.schedule-line { margin: 9px 0; color: #d2dce5; font-size: 13px; }
+#reminder-deadlines { grid-auto-flow: row; margin: 0 0 9px; }
+#reminder-deadlines > :is(details, article) { grid-column: auto; grid-row: auto; min-height: 82px; border: 1px solid #596570; border-radius: 10px; background: #272e36; padding: 8px 11px; }
+#reminder-deadlines details[data-days] { grid-column: auto; grid-row: auto; }
+#reminder-deadlines details[open][data-days] { grid-column: 1 / -1; }
+#reminder-deadlines summary { display: grid; gap: 2px; }
+#reminder-deadlines summary strong, #pickup-count { font-size: 29px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+#pickup-title { font-size: 14px; margin: 0 0 2px; }
+#reminder-deadlines details[data-days="1"] { border-color: #ffc754; box-shadow: inset 0 0 0 1px #ffc754; }
+#reminder-deadlines details[data-days="2"] { border-color: #a4853c; }
+.detail-stack > .panel { margin: 0; border-radius: 7px; }
+.detail-stack > .panel + .panel { margin-top: 3px; }
+.detail-stack > .panel > summary { list-style: none; display: flex; justify-content: space-between; }
+.detail-stack > .panel > summary::after { content: '⌄'; color: #dbe6ee; }
+.detail-stack > .panel[open] > summary::after { transform: rotate(180deg); }
+#send-totals { display: grid; gap: 8px; }
+#send-totals details { margin-top: 4px; }
+#send-totals li { margin: 5px 0; color: #f0f4f7; overflow-wrap: anywhere; }
+#send-totals strong { font-size: 18px; }
+#today-schedules li { display: grid; grid-template-columns: 3.4rem 1fr; align-items: start; }
+#today-schedules small { display: block; margin-top: 3px; color: #bfccd6; }
+#notice-history-rows details { margin: 7px 0; }
+.notice-copy { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 10px; }
+html.dashboard-panel, .dashboard-panel body { background: transparent; }
+.dashboard-panel body { width: 100%; padding: 0; }
+.dashboard-panel header .brand, .dashboard-panel .schedule-line, .dashboard-panel .workspace-link { display: none; }
+.dashboard-panel header { justify-content: flex-end; }
+</style>
+<header>
+  <div class="brand"><img src="icon32.png" width="32" height="32" alt=""><h1>蝦米攏災</h1></div>
+  <button id="pause" class="pause" aria-pressed="false" disabled>全部暫停</button>
+</header>
+<p id="pause-status" class="status" role="status"></p>
+<div class="status-card">
+  <p id="job-state" role="status">讀取狀態中</p>
+  <button id="show-reminder-issues" type="button" hidden aria-controls="reminder-issues">查看原因</button>
+  <p id="next-schedule">下次 —</p>
+  <div id="job-progress" hidden>
+    <div class="progress-row"><span id="progress-detail" class="status"></span><strong id="progress-count"></strong></div>
+    <progress id="progress-bar" aria-label="目前工作進度"></progress>
+  </div>
+</div>
+<p class="schedule-line">每日排程 13:00・15:00・17:00・19:00（台灣時間）</p>
+<main>
+  <button id="refresh" class="scan" disabled>立即更新</button>
+  <p id="refresh-status" class="status" role="status">依設定發送首封到貨通知及剩 2 天、剩 1 天提醒。</p>
+  <details class="panel" open>
+    <summary>今日排程（台灣時間）</summary>
+    <ul id="today-schedules"></ul>
+  </details>
+  <div id="reminder-deadlines">
+    <article id="pickup-tile"><h2 id="pickup-title">待取件</h2><strong id="pickup-count">—</strong></article>
+  </div>
+  <div id="send-totals" class="status">尚無發送紀錄。</div>
+  <div class="detail-stack">
+  <details class="panel">
+    <summary>發送紀錄</summary>
+    <p id="batch-status" class="status" role="status"></p>
+    <p id="reconcile-status" class="status" role="status"></p>
+    <p class="status">按訂單日期由新到舊</p>
+    <ul id="batch-rows"></ul>
+    <details id="notice-history" hidden>
+      <summary>今日單筆明細與文案</summary>
+      <div id="notice-history-rows"></div>
+    </details>
+    <details id="pending-notices" hidden>
+      <summary id="pending-notices-title">待確認通知</summary>
+      <ul id="pending-notice-rows"></ul>
+    </details>
+  </details>
+  <details class="panel">
+    <summary>掃描明細</summary>
+    <div class="pickup-meta">
+      <p id="pickup-updated">最近更新 —</p>
+      <p id="pickup-scope">完成整批掃描後顯示</p>
+    </div>
+    <h2>到期核對明細</h2>
+    <div class="reminder-metrics">
+      <div class="metric"><span class="metric-label">追蹤中確認待取</span><strong id="reminder-count">—</strong></div>
+      <div class="metric"><span class="metric-label">最後更新（台灣時間）</span><strong id="reminder-updated">—</strong></div>
+    </div>
+    <details id="reminder-sent-details" hidden><summary>本輪提醒文案來源</summary><ul id="reminder-sent-rows"></ul></details>
+    <div id="reminder-issues" tabindex="-1">
+      <p id="reminder-status" class="status" role="status">尚未核對。立即核對只更新統計，不發送訊息。</p>
+      <ul id="reminder-failures" hidden></ul>
+    </div>
+    <p class="status">按訂單日期由新到舊</p>
+    <p id="empty-orders" class="status">目前沒有掃描明細。</p>
+    <ul id="candidates"></ul>
+  </details>
+  <details class="panel" id="advanced">
+    <summary>進階操作</summary>
+    <h2>掃描運送中訂單</h2>
+    <div class="limit-row">
+      <label>筆數上限<input id="limit" type="number" min="1" step="1" placeholder="留空掃全部"></label>
+      <button id="all" class="scan">開始掃描</button>
+    </div>
+    <div class="lookup">
+      <input id="url" type="url" placeholder="貼上蝦皮訂單詳情網址" aria-label="訂單詳情網址">
+      <button id="sample">檢查單筆</button>
+    </div>
+    <p id="status" class="status" role="status">請選擇掃描方式。</p>
+    <label class="auto-send"><input id="auto-send" type="checkbox" checked>掃描完成後自動發送到貨通知</label>
+    <p class="status">單筆檢查只讀貨態。</p>
+    <button id="batch-send" class="send" disabled>批次發送待取通知</button>
+    <label class="auto-send"><input id="auto-reconcile" type="checkbox" checked disabled>自動複查待確認通知</label>
+    <button id="reconcile-batch" disabled>核對待確認</button>
+    <button id="check-reminders" type="button" disabled>立即核對期限</button>
+    <p id="reminder-action-status" class="status" role="status"></p>
+    <h2>資料備份</h2>
+    <div class="actions">
+      <button id="export-backup">匯出備份</button>
+      <button id="import-backup">匯入備份</button>
+    </div>
+    <input id="backup-file" type="file" accept=".json,application/json" hidden>
+    <p id="backup-status" class="status" role="status"></p>
+    <details class="panel">
+      <summary>批次查單測試</summary>
+      <label for="batch-probe-order">訂單編號或物流單號（選填）</label>
+      <input id="batch-probe-order" type="text" maxlength="32">
+      <button id="batch-probe">讀取測試結果</button>
+      <pre id="batch-probe-result" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+    </details>
+  </details>
+  </div>
+</main>
+<footer class="version-footer">
+  <a href="options.html" target="_blank" rel="noopener">通知設定</a>
+  <a class="workspace-link" href="chrome-extension://feaokkalckaminpiekbfcmfijbppicfn/dashboard.html" target="_blank" rel="noopener">開啟工作台</a>
+  <span id="version"></span>
+</footer>
+<script src="preview.js"></script>
+<script src="dashboard-frame.js"></script>
+</html>

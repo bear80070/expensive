@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>蝦米攏災｜通知設定</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <header><img src="icon48.png" width="36" height="36" alt="">蝦米攏災</header>
+  <main>
+    <h1>通知設定</h1>
+    <div class="layout">
+      <form id="form">
+        <div id="types" class="types" aria-label="通知類型"></div>
+        <h2 id="editor-title">到店通知文案</h2>
+        <div id="carriers" class="carriers" aria-label="物流方式"></div>
+        <div class="field-label">插入欄位</div>
+        <div id="fields" class="fields"></div>
+        <textarea id="template" aria-labelledby="editor-title" maxlength="1000" rows="8"></textarea>
+        <div class="actions">
+          <button id="save" type="submit" class="save" disabled>儲存設定</button>
+          <button id="reset" type="button">恢復此文案預設</button>
+        </div>
+        <p id="status" role="status"></p>
+      </form>
+      <section class="preview" aria-labelledby="preview-title">
+        <h2 id="preview-title">買家畫面預覽</h2>
+        <p>範例訂單</p>
+        <div class="bubble" id="message" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+  <script src="notification-settings.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
