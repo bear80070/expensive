@@ -44,3 +44,8 @@ textarea { display: block; width: 100%; min-height: 190px; padding: 12px; border
 #buyers button { width: 100%; text-align: left; margin-bottom: 6px; overflow-wrap: anywhere; }
 @media (max-width: 940px) { .group-layout { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .preview { min-height: auto; } }
+
+.legacy-import { margin-top: 18px; font-size: 13px; }
+.legacy-import summary { cursor: pointer; font-weight: 650; }
+.legacy-import code { display: block; margin: 6px 0; padding: 6px 8px; overflow-wrap: anywhere; background: rgba(127,127,127,.15); border-radius: 6px; }
+.legacy-import textarea { width: 100%; min-height: 0; }

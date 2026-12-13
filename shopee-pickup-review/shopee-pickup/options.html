@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>蝦米攏災｜通知設定</title>
+  <title>蝦米攏災 Plus｜通知設定</title>
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <header><img src="icon48.png" width="36" height="36" alt="">蝦米攏災</header>
+  <header><img src="icon48.png" width="36" height="36" alt="">蝦米攏災 Plus</header>
   <main>
     <h1>通知設定</h1>
     <div class="layout">
@@ -23,6 +23,18 @@
           <button id="reset" type="button">恢復此文案預設</button>
         </div>
         <p id="status" role="status"></p>
+        <details class="legacy-import">
+          <summary>匯入舊版蝦米攏災的通知文案</summary>
+          <ol>
+            <li>打開舊版蝦米攏災的「通知設定」頁</li>
+            <li>按 F12，點上方「Console」</li>
+            <li>貼上下面這行，按 Enter（會自動複製設定）<br><code id="legacy-command"></code> <button id="copy-command" type="button">複製這行</button></li>
+            <li>回到這一頁，在下面框框按 Ctrl+V 貼上，再按「匯入舊版文案」</li>
+          </ol>
+          <textarea id="legacy-text" rows="3" aria-label="舊版通知設定" placeholder="在這裡貼上"></textarea>
+          <button id="legacy-paste" type="button">匯入舊版文案</button>
+          <p id="legacy-status" role="status"></p>
+        </details>
       </form>
       <section class="preview" aria-labelledby="preview-title">
         <h2 id="preview-title">買家畫面預覽</h2>

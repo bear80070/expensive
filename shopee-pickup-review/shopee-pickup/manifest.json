@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "蝦米攏災",
+  "name": "蝦米攏災 Plus",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2ZfAkbgxIDjhKQLeWW/J5n+l4zWriDU0TOcFdestUIUjeTvOKVtYjIQjl+jjXO0+LCLL6aAu0qYNHct7ey5BlVvDyRreYLnkCY4u3mGG4o1WDrHF0U4aLfn//TxRkqm+YL53k9n4h/q4S6SKr12+eKPVeNmz2XLthqv1LWufGsH8gyVICfwfoJgr23HSf+FI5ZaAmcDxpn5wqQtOLVMjFtnirRlqwL3glY8SLtJxaqi/8ySQQZ7Yffsz40KIeSHTWxm6f4YGnQPgSjdf2IMj1MbBze3gwtzuGekZx/+5eQBsInTQevt2zPHbqZksCHCKozGQud9LOD7RN1FtSmV3MwIDAQAB",
   "version": "0.12.0",
   "web_accessible_resources": [{
     "resources": ["preview.html"],
@@ -35,7 +36,7 @@
   },
   "action": {
     "default_popup": "preview.html",
-    "default_title": "蝦米攏災",
+    "default_title": "蝦米攏災 Plus",
     "default_icon": {
       "16": "icon16.png",
       "32": "icon32.png",

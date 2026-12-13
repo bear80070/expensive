@@ -1673,6 +1673,8 @@ async function importBackup(backup) {
     if (current.scanLimit === undefined && (limit === null || (Number.isSafeInteger(limit) && limit > 0))) {
       updates.scanLimit = limit;
     }
+    const notices = cleanNotificationSettings(backup.data[notificationKey]);
+    if (!current[notificationKey] && notices) updates[notificationKey] = notices;
     if (current.autoSendAfterScan === undefined && typeof backup.data.autoSendAfterScan === 'boolean') {
       updates.autoSendAfterScan = backup.data.autoSendAfterScan;
     }
@@ -1937,7 +1939,7 @@ async function runScheduledPickup(alarm, time) {
     run.finished = Date.now();
     await chrome.storage.local.set({[key]: run});
     if (run.state === 'attention') {
-      await notifySeller('schedule', '蝦米攏災 ' + time + ' 排程需要查看', run.reason || '請打開擴充功能查看原因。');
+      await notifySeller('schedule', '蝦米攏災 Plus ' + time + ' 排程需要查看', run.reason || '請打開擴充功能查看原因。');
     }
   }
 }

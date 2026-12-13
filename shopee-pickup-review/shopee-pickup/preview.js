@@ -252,13 +252,14 @@ byId('export-backup').onclick = async () => {
   try {
     const stored = await chrome.storage.local.get(null);
     const data = Object.fromEntries(Object.entries(stored).filter(([key]) =>
-      ['results', 'scanLimit', 'autoSendAfterScan'].includes(key) || /^pickup(?:Message|Tracking|Reminder):/.test(key)));
+      ['results', 'scanLimit', 'autoSendAfterScan', 'pickupNotificationSettings'].includes(key) ||
+      /^pickup(?:Message|Tracking|Reminder):/.test(key)));
     const now = new Date();
     const backup = {format: 'shopee-pickup-backup', version: 1, exportedAt: now.toISOString(), data};
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], {type: 'application/json'}));
     const download = document.createElement('a');
     download.href = url;
-    download.download = '蝦米攏災備份-' + now.toISOString().slice(0, 10) + '.json';
+    download.download = '蝦米攏災Plus備份-' + now.toISOString().slice(0, 10) + '.json';
     download.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     backupStatus.textContent = '已建立備份檔，請在 Chrome 下載清單確認。';

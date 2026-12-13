@@ -103,4 +103,35 @@ async function load() {
   showEditor();
 }
 
+const legacyCommand = "chrome.storage.local.get('pickupNotificationSettings').then(x => copy(JSON.stringify(x.pickupNotificationSettings ?? {})))";
+element('legacy-command').textContent = legacyCommand;
+element('copy-command').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(legacyCommand);
+    element('legacy-status').textContent = '已複製，請到舊版的 Console 貼上。';
+  } catch {
+    element('legacy-status').textContent = '無法自動複製，請手動選取上面那行。';
+  }
+};
+element('legacy-paste').onclick = async () => {
+  const result = element('legacy-status');
+  let imported;
+  try {
+    imported = cleanNotificationSettings(JSON.parse(element('legacy-text').value.trim()));
+  } catch {
+    imported = null;
+  }
+  if (!imported) {
+    result.textContent = '內容看不懂。請確認貼上的是舊版 Console 複製出來的那一串。';
+    return;
+  }
+  const count = Object.values(imported.templates).reduce((total, item) => total + Object.keys(item).length, 0);
+  if (!confirm('要用舊版的設定取代目前的通知設定嗎？（自訂文案 ' + count + ' 則）')) return;
+  // Keep switches the old version did not have (such as the deadline-day reminder) as they are.
+  settings = {enabled: {...settings.enabled, ...imported.enabled}, templates: imported.templates};
+  await chrome.storage.local.set({[notificationKey]: settings});
+  element('legacy-text').value = '';
+  result.textContent = '已匯入舊版設定（自訂文案 ' + count + ' 則）。重新整理頁面即可看到。';
+};
+
 void load().catch(() => { status.textContent = '無法載入通知設定，請重新整理。'; });

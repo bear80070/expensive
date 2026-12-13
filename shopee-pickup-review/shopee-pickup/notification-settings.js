@@ -29,3 +29,18 @@ function defaultNotificationTemplate(type, carrier) {
   return '《' + title + '》\n您好，您的訂單【訂單編號】' + detail +
     '\n實際截止日請以蝦皮到貨通知為準，謝謝您 😊\n\n（此為自動提醒，若已取件請忽略。）';
 }
+
+// Accept only known notice types, carriers and text templates from imported settings.
+function cleanNotificationSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const enabled = {};
+  const templates = {};
+  for (const type of Object.keys(notificationTypes)) {
+    if (typeof value.enabled?.[type] === 'boolean') enabled[type] = value.enabled[type];
+    for (const carrier of notificationCarriers) {
+      const text = value.templates?.[type]?.[carrier];
+      if (typeof text === 'string' && text.trim() && text.length <= 1000) (templates[type] ??= {})[carrier] = text;
+    }
+  }
+  return {enabled, templates};
+}
