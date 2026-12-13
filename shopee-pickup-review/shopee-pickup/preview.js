@@ -528,7 +528,6 @@ function show(results) {
     results.failures + ' 筆需重新核對。' +
     (results.completedSkipped ? '已取件紀錄直接跳過 ' + results.completedSkipped + ' 筆。' : '') +
     (results.deliveredSkipped ? '已送達直接跳過 ' + results.deliveredSkipped + ' 筆。' : '') +
-    (results.deliveredChecked ? '清單顯示已送達、再確認 ' + results.deliveredChecked + ' 筆。' : '') +
     (results.batchListed ? '背景取得 ' + results.batchListed + ' 筆訂單編號、' +
       (results.cardsRead ?? 0) + ' 張可比對的訂單卡片。' : '') +
     (results.limit ? '上限 ' + results.limit + ' 筆。' : '') +

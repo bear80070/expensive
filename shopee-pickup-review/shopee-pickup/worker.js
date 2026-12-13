@@ -354,7 +354,11 @@ async function readOrderCards(entries, includePurchase = false) {
     const trackingNumber = tracking?.[0]?.tracking_number ?? tracking?.[0]?.tracking_no ?? tracking?.[0];
     const single = card?.package_ext_info_list?.length === 1 && Array.isArray(tracking) &&
       tracking.length === 1 && /^TW\d{12}[A-Z0-9]$/i.test(trackingNumber);
-    const record = {orderId, orderNumber, single, delivered: card?.status_info?.status === '已送達'};
+    // The status field may be a number code; the card also carries the label shown on the list.
+    const statusLabels = Object.values(card?.status_info ?? {}).filter(value => typeof value === 'string')
+      .map(value => value.trim());
+    const record = {orderId, orderNumber, single,
+      delivered: card?.status_info?.status === '已送達' || statusLabels.includes('已送達')};
     if (includePurchase) {
       const products = new Map();
       function collectProducts(value, depth = 0) {
@@ -765,10 +769,12 @@ async function scan(sample, limit, autoSend) {
         results.orders.push({url, orderNumber: number, ready: 0, status: '已取件', confirmedPickedUp: true});
         results.scanned++;
         results.completedSkipped = (results.completedSkipped ?? 0) + 1;
+      } else if (delivered.has(url)) {
+        // 「已送達」 means the buyer has picked the parcel up (confirmed by the seller), so skip it.
+        results.orders.push({url, orderNumber: orderNumbers[url], ready: 0, status: '已取件', confirmedPickedUp: true});
+        results.scanned++;
+        results.deliveredSkipped = (results.deliveredSkipped ?? 0) + 1;
       } else {
-        // 「已送達」 on the list is not proof of pickup, so these orders are still checked once.
-        // A confirmed pickup is remembered, so later rounds skip it through the completed record above.
-        if (delivered.has(url)) results.deliveredChecked = (results.deliveredChecked ?? 0) + 1;
         remaining.push(url);
       }
     }
